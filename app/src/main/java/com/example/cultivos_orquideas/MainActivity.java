@@ -1,49 +1,53 @@
 package com.example.cultivos_orquideas;
-
 import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.TextView;
-
-import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
-
+/**
+ * Pantalla principal de Cultivos Orquídeas con acceso a inicio de sesión,
+ * registro de cultivos y visualización de reportes.
+ */
 public class MainActivity extends AppCompatActivity {
-    TextView tvWelcome;
-    Button btnRegistro, btnReportes, btnregistrarse;
-    DatabaseHelper dbHelper;
-/* se mmuestra al usuario la interfaz inicial de la app movil de cultivos*/
+    private TextView tvWelcome;
+    private Button btnRegistro, btnReportes, btnRegistrarse;
+    private FirebaseAuth mAuth;
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
-        btnregistrarse = findViewById(R.id.btnregistrarse);
+        mAuth = FirebaseAuth.getInstance();
         tvWelcome = findViewById(R.id.tvWelcome);
         btnRegistro = findViewById(R.id.btnRegistro);
         btnReportes = findViewById(R.id.btnReportes);
-        dbHelper = new DatabaseHelper(this);
+        btnRegistrarse = findViewById(R.id.btnregistrarse);
+        actualizarBienvenida();
+        btnRegistro.setOnClickListener(v ->
+                startActivity(new Intent(this, LoginActivity.class)));
+        btnReportes.setOnClickListener(v ->
+                startActivity(new Intent(this, activity_reportes.class)));
+        btnRegistrarse.setOnClickListener(v ->
+                startActivity(new Intent(this, RegistrosActivity.class)));
+    }
+    @Override
+    protected void onStart() {
+        super.onStart();
+        actualizarBienvenida();
+    }
+    private void actualizarBienvenida() {
+        FirebaseUser currentUser = mAuth.getCurrentUser();
         String username = getIntent().getStringExtra("username");
         String role = getIntent().getStringExtra("role");
-        tvWelcome.setText("Bienvenido " + username + " (" + role + ")");
-        if (username != null && role != null) {
-            tvWelcome.setText("Bienvenido " + username + " (" + role + ")");
+        if (currentUser != null && currentUser.getEmail() != null) {
+            tvWelcome.setText("Bienvenido " + currentUser.getEmail());
+        } else if (username != null && !username.isEmpty()) {
+            String rolTexto = (role != null && !role.isEmpty()) ? " (" + role + ")" : "";
+            tvWelcome.setText("Bienvenido " + username + rolTexto);
         } else {
             tvWelcome.setText("Bienvenido invitado");
         }
-        /* aqui son las opciones que el usuario selecciona y lo manda a distintas ventanas como registro o reportes */
-        btnRegistro.setOnClickListener(v -> {
-            startActivity(new Intent(this, LoginActivity.class));
-        });
-        btnReportes.setOnClickListener(v -> {
-            startActivity(new Intent(this, activity_reportes.class));
-        });
-        btnregistrarse.setOnClickListener(v -> {
-            Intent intent = new Intent(this, RegistrosActivity.class);
-            startActivity(intent);
-        });
     }
 }

@@ -1,61 +1,85 @@
 package com.example.cultivos_orquideas;
-
-import android.content.ContentValues;
-import android.database.sqlite.SQLiteDatabase;
+import android.os.Bundle;
+import android.util.Patterns;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Toast;
-import android.content.Intent;
-import android.os.Bundle;
-import android.widget.Button;
-import android.widget.TextView;
-import androidx.activity.EdgeToEdge;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 
+/**
+ * Gestiona el registro de nuevos usuarios en Firebase Authentication
+ * y mantiene el respaldo local de perfil/rol en SQLite.
+ */
 public class RegistrosActivity extends AppCompatActivity {
-        EditText etUser, etPass, etRole;
-        Button btnGuardar;
-        DatabaseHelper dbHelper;
-/* aqui se asignan los campos de usuario de role y de la contraseña del usuario que se esta registrando */
-        @Override
-        protected void onCreate(Bundle savedInstanceState) {
-            super.onCreate(savedInstanceState);
-            setContentView(R.layout.activity_registro);
-
-            etUser = findViewById(R.id.etUser);
-            etPass = findViewById(R.id.etPass);
-            etRole = findViewById(R.id.etRole);
-            btnGuardar = findViewById(R.id.btnGuardar);
-            dbHelper = new DatabaseHelper(this);
-
-            btnGuardar.setOnClickListener(v -> {
-                String user = etUser.getText().toString().trim();
-                String pass = etPass.getText().toString().trim();
-                String role = etRole.getText().toString().trim();
-/* aqui el sistema envia una interfaz al usuario para que complete todos los campos de registro rol nombre y contraseña */
-                if (user.isEmpty() || pass.isEmpty() || role.isEmpty()) {
-                    Toast.makeText(this, "Completa todos los campos", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-
-                SQLiteDatabase db = dbHelper.getWritableDatabase();
-                ContentValues values = new ContentValues();
-                values.put("username", user);
-                values.put("password", pass);
-                values.put("role", role);
-
-                long result = db.insert("usuarios", null, values);
-                db.close();
-/* aqui se marca si el usuario relleno los campos de rol nombre y contraseña y se marca como valido */
-                if (result != -1) {
-                    Toast.makeText(this, "Usuario registrado correctamente", Toast.LENGTH_SHORT).show();
-                    finish();
-                } else {
-                    Toast.makeText(this, "Error al registrar", Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
+    private EditText etUser, etPass, etRole;
+    private Button btnGuardar;
+    private DatabaseHelper dbHelper;
+    private FirebaseAuth mAuth;
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+        );
+        setContentView(R.layout.activity_registro);
+        etUser = findViewById(R.id.etUser);
+        etPass = findViewById(R.id.etPass);
+        etRole = findViewById(R.id.etRole);
+        btnGuardar = findViewById(R.id.btnGuardar);
+        dbHelper = new DatabaseHelper(this);
+        mAuth = FirebaseAuth.getInstance();
+        btnGuardar.setOnClickListener(v -> registrarUsuario());
     }
+    /* implementacion de registrar usuario con contraseña y role */
+    private void registrarUsuario() {
+        String email = etUser.getText().toString().trim();
+        String pass = etPass.getText().toString().trim();
+        String role = etRole.getText().toString().trim();
+
+        if (email.isEmpty() || pass.isEmpty() || role.isEmpty()) {
+            Toast.makeText(this, "Completa todos los campos", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            etUser.setError("Ingresa un correo válido");
+            etUser.requestFocus();
+            return;
+        }
+
+        if (pass.length() < 6) {
+            etPass.setError("La contraseña debe tener al menos 6 caracteres");
+            etPass.requestFocus();
+            return;
+        }
+        /* este boton de guardar se ejecuta cuando los campos fueron ingresados correctamente*/
+        btnGuardar.setEnabled(false);
+        mAuth.createUserWithEmailAndPassword(email, pass)
+                .addOnSuccessListener(authResult -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    FirebaseUser firebaseUser = authResult.getUser();
+                    String uid = (firebaseUser != null) ? firebaseUser.getUid() : "";
+                    long localId = dbHelper.insertarUsuario(email, role, uid);
+                    if (localId != -1) {
+                        Toast.makeText(getApplicationContext(), "Usuario registrado correctamente", Toast.LENGTH_SHORT).show();
+                        finish();
+                    } else {
+                        btnGuardar.setEnabled(true);
+                        Toast.makeText(this, "Registrado en Firebase, pero hubo un error local", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .addOnFailureListener(e -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    btnGuardar.setEnabled(true);
+                    String mensaje = (e.getMessage() != null) ? e.getMessage() : "Error desconocido";
+                    Toast.makeText(this, "Error al registrar: " + mensaje, Toast.LENGTH_LONG).show();
+                });
+    }
+}

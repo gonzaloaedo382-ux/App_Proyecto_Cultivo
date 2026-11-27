@@ -4,19 +4,36 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.os.Bundle;
 import android.widget.Button;
-import android.widget.ListView;
-import android.widget.SimpleCursorAdapter;
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
+import java.util.ArrayList;
+import java.util.List;
 
-/*Aqui se declara el activityreportes para que se almacene los datos mostrados a los usuarios una ves haya resultado de la libreria */
+/**
+ * Muestra los reportes de cultivos almacenados localmente en SQLite
+ * y sincronizados con Firebase Realtime Database mediante RecyclerView y CardView.
+ */
 public class activity_reportes extends AppCompatActivity {
+
     private DatabaseHelper dbHelper;
-    private ListView listViewReportes;
+    private RecyclerView recyclerViewReportes;
+    private ReporteAdapter reporteAdapter;
     private Button btnVolver;
+    private DatabaseReference refUsuarioFirebase;
+    private ValueEventListener reportesListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -31,34 +48,101 @@ public class activity_reportes extends AppCompatActivity {
         });
 
         dbHelper = new DatabaseHelper(this);
-        listViewReportes = findViewById(R.id.listViewReportes);
-
-        // Se usa el ID exacto que tienes en tu XML: btnVolveralmenu
+        recyclerViewReportes = findViewById(R.id.recyclerViewReportes);
         btnVolver = findViewById(R.id.btnVolveralmenu);
 
-        // Configurar el evento de clic para volver al MainActivity
+        recyclerViewReportes.setLayoutManager(new LinearLayoutManager(this));
+        reporteAdapter = new ReporteAdapter();
+        recyclerViewReportes.setAdapter(reporteAdapter);
+
         btnVolver.setOnClickListener(v -> {
             Intent intent = new Intent(activity_reportes.this, MainActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(intent);
-            finish(); // Cierra la actividad de reportes
+            finish();
         });
-
-        cargarReportes();
+        cargarReportesSQLite();
+        escucharReportesFirebase();
+    }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        cargarReportesSQLite();
     }
 
-    private void cargarReportes() {
-        Cursor cursor = dbHelper.obtenerTodosLosRegistros();
-        String[] fromColumns = new String[] {"nombre", "especie"};
-        int[] toViews = new int[] {android.R.id.text1, android.R.id.text2};
-        SimpleCursorAdapter adapter = new SimpleCursorAdapter(
-                this,
-                android.R.layout.simple_list_item_2,
-                cursor,
-                fromColumns,
-                toViews,
-                0
-        );
-        listViewReportes.setAdapter(adapter);
+    private void cargarReportesSQLite() {
+        List<ReporteAdapter.ItemReporte> itemsLocales = new ArrayList<>();
+        Cursor cursor = null;
+        try {
+            cursor = dbHelper.obtenerTodosLosRegistros();
+            if (cursor != null && cursor.moveToFirst()) {
+                int idxNombre = cursor.getColumnIndexOrThrow(Cultivos.RegistroEntry.COLUMN_NOMBRE);
+                int idxEspecie = cursor.getColumnIndexOrThrow(Cultivos.RegistroEntry.COLUMN_ESPECIE);
+                int idxEstado = cursor.getColumnIndexOrThrow(Cultivos.RegistroEntry.COLUMN_ESTADO);
+
+                do {
+                    String nombre = cursor.getString(idxNombre);
+                    String especie = cursor.getString(idxEspecie);
+                    String estado = cursor.getString(idxEstado);
+                    itemsLocales.add(new ReporteAdapter.ItemReporte(
+                            nombre != null ? nombre : "Sin nombre",
+                            especie != null ? especie : "Sin especie",
+                            estado != null ? estado : "Registrado"
+                    ));
+                } while (cursor.moveToNext());
+            }
+        } finally {
+            if (cursor != null && !cursor.isClosed()) {
+                cursor.close();
+            }
+        }
+        reporteAdapter.actualizarDatos(itemsLocales);
+    }
+    private void escucharReportesFirebase() {
+        FirebaseUser usuario = FirebaseAuth.getInstance().getCurrentUser();
+        if (usuario == null) {
+            return;
+        }
+
+        refUsuarioFirebase = FirebaseDatabase.getInstance()
+                .getReference("reportes_cultivos")
+                .child(usuario.getUid());
+
+        reportesListener = new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (!snapshot.exists() || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                List<ReporteAdapter.ItemReporte> itemsNube = new ArrayList<>();
+                for (DataSnapshot hijo : snapshot.getChildren()) {
+                    String nombre = hijo.child("nombre").getValue(String.class);
+                    String especie = hijo.child("especie").getValue(String.class);
+                    String estado = hijo.child("estado").getValue(String.class);
+                    if (nombre != null) {
+                        itemsNube.add(new ReporteAdapter.ItemReporte(
+                                nombre,
+                                especie != null ? especie : "Sin especie",
+                                estado != null ? estado : "Registrado"
+                        ));
+                    }
+                }
+                if (!itemsNube.isEmpty()) {
+                    reporteAdapter.actualizarDatos(itemsNube);
+                }
+            }
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {
+                // Se mantiene la vista local de SQLite sin interrumpir al usuario
+            }
+        };
+        refUsuarioFirebase.addValueEventListener(reportesListener);
+    }
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (refUsuarioFirebase != null && reportesListener != null) {
+            refUsuarioFirebase.removeEventListener(reportesListener);
+        }
     }
 }
